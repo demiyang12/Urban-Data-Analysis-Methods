@@ -1,0 +1,348 @@
+---
+title: "Untitled"
+output: html_document
+date: "2025-10-07"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+# Set working directory if needed
+
+
+# Import the data
+reg_data <- read.csv("D:\\PersonalFiles\\MUSA\\stats\\hw01\\RegressionData.csv")
+
+# View the first few rows to check
+head(reg_data)
+```
+```{r}
+library(tidyverse)   # 数据处理和绘图
+# ------------------------------
+# 1. 探索性分析 (Histograms, Mean, SD)
+# ------------------------------
+
+# 选择变量
+vars <- c("MEDHVAL", "PCTBACHMOR", "NBELPOV100","MEDHHINC" ,"PCTVACANT", "PCTSINGLES")
+
+# 计算均值和标准差
+summary_stats <- reg_data %>%
+  select(all_of(vars)) %>%
+  summarise(across(everything(), list(mean = ~mean(.x, na.rm=TRUE),
+                                      sd   = ~sd(.x, na.rm=TRUE)))) %>%
+  pivot_longer(everything(),
+               names_to = c("Variable", ".value"),
+               names_sep = "_")
+
+# 打印表格
+print(summary_stats)
+
+library(ggplot2)
+library(patchwork)  # 用于组合多个图
+
+# 原始变量列表
+vars <- c("MEDHVAL", "PCTBACHMOR", "NBELPOV100","MEDHHINC", "PCTVACANT", "PCTSINGLES")
+```
+```{r}
+# 创建每个变量的直方图
+library(ggplot2)
+hist_plots <- lapply(vars, function(v) {
+  ggplot(reg_data, aes(x = .data[[v]])) +
+    geom_histogram(fill = "lightblue", color = "white", bins = 30) +
+    labs(title = v, x = v, y = "Count") +
+    theme_minimal()
+})
+
+# 使用 patchwork 将图组合成 2x3 布局
+(hist_plots[[1]] | hist_plots[[2]] | hist_plots[[3]]) /
+(hist_plots[[4]] | hist_plots[[5]] | hist_plots[[6]])  # plot_spacer() 占位保持布局整齐
+```
+```{r}
+reg_data <- reg_data %>%
+  mutate(
+    LNMEDHVAL       = log(1 + MEDHVAL),
+    LNPCBACHMORE    = log(1 + PCTBACHMOR),
+    LNNBELPOV100    = log(1 + NBELPOV100),
+    LNPCTVACANT     = log(1 + PCTVACANT),
+    LNPCTSINGLES    = log(1 + PCTSINGLES)
+  )
+
+# 绘制转换后的直方图
+par(mfrow = c(2,3))
+log_vars <- c("LNMEDHVAL","LNPCBACHMORE","LNNBELPOV100","LNPCTVACANT","LNPCTSINGLES")
+for (v in log_vars) {
+  hist(reg_data[[v]], main=v, xlab=v, col="lightgreen", border="white")
+}
+```
+```{r}
+predictors <- c("PCTVACANT","PCTSINGLES","PCTBACHMOR","LNNBELPOV100")
+
+par(mfrow = c(2,2))
+for (pred in predictors) {
+  plot(reg_data[[pred]], reg_data$LNMEDHVAL,
+       main=paste("LNMEDHVAL vs", pred),
+       xlab=pred, ylab="LNMEDHVAL",
+       pch=19, col="blue")
+}
+
+```
+
+```{r}
+cor_matrix <- cor(reg_data %>% select(all_of(predictors)), use="complete.obs")
+print(cor_matrix)
+```
+```{r}
+# 数据读取和空间操作
+# 安装必要包（如果还没安装）
+install.packages(c("sf", "ggplot2", "RColorBrewer"))
+
+# 加载包
+library(sf)           # 读取和操作 shapefile
+library(ggplot2)      # 绘图
+library(RColorBrewer) # 调色板
+
+# 设置工作目录
+setwd("D:/Desktop/musa/5000_stats/Lecture 1 - RegressionData.shp (1)")
+
+# 读取 shapefile
+shp <- st_read("RegressionData.shp")  # 注意只写一次 .shp
+
+# 检查 shapefile 的属性表
+head(shp)
+
+```
+```{r}
+
+# 假设 df 有一个 id 列与 shp 对应，合并数据
+shp <- merge(shp, df, by="id", all.x=TRUE)
+
+# 定义配色
+palette <- brewer.pal(9, "YlGnBu")
+
+# 绘制 LNMEDHVAL 地图
+ggplot(shp) +
+  geom_sf(aes(fill = LNMEDHVAL)) +
+  scale_fill_gradientn(colors = palette) +
+  ggtitle("LNMEDHVAL") +
+  theme_minimal()
+
+# 绘制四个预测变量的组合地图
+predictors <- c("PCTVACANT", "PCTSINGLES", "PCTBACHMOR", "LNNBELPOV100")
+for(var in predictors){
+  p <- ggplot(shp) +
+    geom_sf(aes_string(fill = var)) +
+    scale_fill_gradientn(colors = palette) +
+    ggtitle(var) +
+    theme_minimal()
+  print(p)
+}
+
+```
+
+```{r}
+# 加载包
+library(sf)           # 读取和操作 shapefile
+library(ggplot2)      # 绘图
+library(RColorBrewer) # 调色板
+
+# 设置工作目录
+setwd("D:/Desktop/musa/5000_stats/Lecture 1 - RegressionData.shp (1)")
+
+# 读取 shapefile
+shp <- st_read("RegressionData.shp")  # 注意只写一次 .shp
+
+# 检查 shapefile 的属性表
+head(shp)
+```
+```{r}
+View(reg_data)
+```
+
+```{r}
+# 假设 df 有一个 id 列与 shp 对应，合并数据
+shp <- merge(shp, reg_data, by="POLY_ID", all.x=TRUE)
+
+# 定义配色
+palette <- brewer.pal(9, "YlGnBu")
+
+# 绘制 LNMEDHVAL 地图
+ggplot(shp) +
+  geom_sf(aes(fill = LNMEDHVAL)) +
+  scale_fill_gradientn(colors = palette) +
+  theme_minimal()
+
+```
+```{r}
+
+# 绘制四个预测变量的组合地图
+predictors <- c("PCTVACANT.x", "PCTSINGLES", "PCTBACHMOR", "LNNBELPOV100.x")
+for(var in predictors){
+  p <- ggplot(shp) +
+    geom_sf(aes_string(fill = var)) +
+    scale_fill_gradientn(colors = palette) +
+    ggtitle(var) +
+    theme_minimal()
+  print(p)
+}
+```
+```{r}
+View(shp)
+```
+
+```{r}
+# 1. 回归分析
+# LNMEDHVAL 为因变量，PCTVACANT, PCTSINGLES, PCTBACHMORE, LNNBELPOV100 为自变量
+model <- lm(LNMEDHVAL ~ PCTVACANT + PCTSINGLES + PCTBACHMOR + LNNBELPOV100, data = reg_data)
+
+# 2. 输出回归摘要
+summary(model)
+
+# 3. 输出 ANOVA 表（查看回归和误差平方和）
+anova(model)
+
+# 4. 保存拟合值、残差和标准化残差
+reg_data$predicted_values <- fitted(model)       # 拟合值
+reg_data$residuals <- residuals(model)           # 残差
+reg_data$std_residuals <- rstandard(model)      # 标准化残差
+
+# 5. 绘制标准化残差 vs 拟合值散点图
+library(ggplot2)
+
+ggplot(reg_data, aes(x = predicted_values, y = std_residuals)) +
+  geom_point(alpha = 0.5, color = "blue") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    x = "Predicted Values",
+    y = "Standardized Residuals",
+    title = "Standardized Residuals vs Predicted Values"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+# 1. 安装并加载 MASS 包
+install.packages("MASS")  # 如果还没安装
+library(MASS)
+
+# 2. 初始全模型（包括所有候选变量）
+full_model <- lm(LNMEDHVAL ~ PCTVACANT + PCTSINGLES + PCTBACHMOR + LNNBELPOV100, data = reg_data)
+
+# 3. 使用 step() 进行逐步回归（默认基于 AIC）
+step_model <- step(full_model, direction = "both", trace = TRUE)
+
+# 4. 查看逐步回归的 ANOVA 输出
+step_model$anova
+
+```
+```{r}
+# 1. 安装并加载 DAAG 包
+install.packages("DAAG")  # 如果还没安装
+library(DAAG)
+
+# 2. 全模型：LNMEDHVAL ~ PCTVACANT + PCTSINGLES + PCTBACHMOR + LNNBELPOV100
+full_model <- lm(LNMEDHVAL ~ PCTVACANT + PCTSINGLES + PCTBACHMOR + LNNBELPOV100, data = reg_data)
+
+```
+
+```{r}
+library(DAAG)
+set.seed(123)
+
+# 原始模型
+cv1 <- CVlm(data=reg_data, form.lm=LNMEDHVAL ~ PCTVACANT + PCTSINGLES + PCTBACHMOR + LNNBELPOV100, m=5)
+sqrt(attr(cv1, "ms"))  # RMSE
+
+# 简化模型：只用 PCTVACANT 和 MEDHHINC
+cv2 <- CVlm(data=reg_data, form.lm=LNMEDHVAL ~ PCTVACANT + MEDHHINC, m=5)
+sqrt(attr(cv2, "ms"))  # RMSE
+```
+
+```{r}
+# 加载包
+library(ggplot2)
+library(sf)
+library(RColorBrewer)
+
+# 假设 reg_data 里已经有标准化残差列 std_residuals（来自 rstandard(model)）
+# 并且 shapefile 叫 shp，且包含与 reg_data 匹配的 id 列
+# 如果还没合并，可以重新 merge：
+# shp <- merge(shp, reg_data, by = "id", all.x = TRUE)
+
+# 1️⃣ 绘制标准化残差的直方图 -----------------------------------
+ggplot(reg_data, aes(x = std_residuals)) +
+  geom_histogram(color = "black", fill = "lightblue", bins = 30) +
+  labs(
+    title = "Histogram of Standardized Residuals",
+    x = "Standardized Residuals",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(RColorBrewer)
+
+shp <- shp %>%
+  left_join(reg_data %>% select(POLY_ID, std_residuals), by = "POLY_ID")
+
+
+# 检查是否成功合并
+head(shp[, c("std_residuals")])
+
+# 定义配色方案（保持一致）
+palette <- brewer.pal(9, "YlGnBu")
+
+# 绘制标准化残差的分区地图
+ggplot(shp) +
+  geom_sf(aes(fill = std_residuals)) +
+  scale_fill_gradientn(colors = palette, na.value = "grey90") +
+  labs(
+    title = "Choropleth Map of Standardized Regression Residuals",
+    fill = "Std. Residuals"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+library(ggplot2)
+library(RColorBrewer)
+
+# 配色方案保持不变
+palette <- brewer.pal(9, "YlGnBu")
+
+# 绘制标准化残差“绝对值”地图
+ggplot(shp) +
+  geom_sf(aes(fill = abs(std_residuals))) +
+  scale_fill_gradientn(colors = palette, na.value = "grey90") +
+  labs(
+    title = "Choropleth Map of |Standardized Regression Residuals|",
+    fill = "|Std. Residuals|"
+  ) +
+  theme_minimal()
+
+```
+
+```{r}
+View(reg_data)
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.

@@ -1,0 +1,250 @@
+
+2)
+```{r}
+data0.0 <- read.csv("Logistic Regression Data.csv")
+library(gmodels)  # CrossTable 用
+library(ROCR)    # 画 ROC 曲线、算 AUC 用
+
+```
+
+```{r}
+# 2.a
+
+DRINKING_D.tab <- table(data0.0$DRINKING_D)
+DRINKING_D.tab                    # 计数
+prop.table(DRINKING_D.tab)  
+
+
+```
+```{r}
+
+# 2.b
+
+binary.vars <- c("FATAL_OR_M", "OVERTURNED", "CELL_PHONE",
+                 "SPEEDING", "AGGRESSIVE", "DRIVER1617", "DRIVER65PLUS")
+
+## ==============================
+## 1.2 CrossTable + 卡方检验
+## ==============================
+
+for (var in binary.vars) {
+  cat("======", var, "vs DRINKING_D ======\n")
+  CrossTable(data0.0[[var]],
+             data0.0$DRINKING_D,
+             prop.r = FALSE,      # 不显示行百分比
+             prop.t = FALSE,      # 不显示总百分比
+             prop.chisq = FALSE,  # 不显示卡方贡献
+             chisq = TRUE)        # 做卡方检验
+  cat("\n\n")
+}
+
+
+```
+```{r}
+# 2.c
+
+## ==============================
+## 1.3 连续变量分组均值 + t 检验
+## ==============================
+
+## 1）PCTBACHMOR 的均值和标准差（按 DRINKING_D 分组）
+tapply(data0.0$PCTBACHMOR, data0.0$DRINKING_D, mean, na.rm = TRUE)
+tapply(data0.0$PCTBACHMOR, data0.0$DRINKING_D, sd,   na.rm = TRUE)
+
+## 2）MEDHHINC 的均值和标准差
+tapply(data0.0$MEDHHINC, data0.0$DRINKING_D, mean, na.rm = TRUE)
+tapply(data0.0$MEDHHINC, data0.0$DRINKING_D, sd,   na.rm = TRUE)
+
+## 3）t 检验（比较两组均值是否显著不同）
+t.test(data0.0$PCTBACHMOR ~ data0.0$DRINKING_D)
+t.test(data0.0$MEDHHINC   ~ data0.0$DRINKING_D)
+
+```
+```{r}
+
+# 2.d
+
+## ==============================
+## 1.4 Pearson 相关矩阵（所有预测变量）
+## ==============================
+
+predictor.vars <- c("FATAL_OR_M", "OVERTURNED", "CELL_PHONE",
+                    "SPEEDING", "AGGRESSIVE", "DRIVER1617",
+                    "DRIVER65PLUS", "PCTBACHMOR", "MEDHHINC")
+
+## 取出这些列组成一个新数据框
+pred.data <- data0.0[ , predictor.vars]
+
+## 计算相关矩阵（记得 na.rm = TRUE）
+cor.matrix <- cor(pred.data, use = "complete.obs")
+cor.matrix
+
+```
+
+```{r}
+# 3.a
+
+## ==============================
+## 2.1 模型 1：包含所有变量
+## ==============================
+
+mylogit1 <- glm(DRINKING_D ~ FATAL_OR_M + OVERTURNED + CELL_PHONE +
+                              SPEEDING + AGGRESSIVE + DRIVER1617 +
+                              DRIVER65PLUS + PCTBACHMOR + MEDHHINC,
+                family = binomial(link = "logit"),
+                data = data0.0)
+
+summary(mylogit1)   # 回归结果（系数、标准误、z、p）
+
+
+```
+```{r}
+
+# 3.a.ii
+
+## ------------------------------
+## 2.1.1 OR + 95% CI 合并表
+## ------------------------------
+
+coef.table1 <- summary(mylogit1)$coefficients   # β、标准误、z、p
+
+OR1 <- exp(coef(mylogit1))                      # OR
+CI1 <- exp(confint(mylogit1))                   # 95% CI（可能要跑几秒）
+
+results1 <- cbind(coef.table1, OR = OR1, CI1)
+colnames(results1)[(ncol(results1)-1):ncol(results1)] <- c("CI_low", "CI_high")
+
+results1    # 这个表就是你报告里要贴的（系数+OR+CI+p-value）
+
+
+```
+
+```{r}
+
+# 3.a.iii
+
+## ==============================
+## 2.2 计算敏感性/特异性/错误率
+## ==============================
+
+## 模型 1 的预测概率
+prob1 <- predict(mylogit1, type = "response")
+
+## 定义一个函数：给定 cutoff，算出三个指标
+get_metrics <- function(cutoff, probs, actual) {
+  pred.class <- ifelse(probs >= cutoff, 1, 0)
+  
+  TP <- sum(pred.class == 1 & actual == 1)
+  TN <- sum(pred.class == 0 & actual == 0)
+  FP <- sum(pred.class == 1 & actual == 0)
+  FN <- sum(pred.class == 0 & actual == 1)
+  
+  sensitivity <- TP / (TP + FN)   # 真阳性率
+  specificity <- TN / (TN + FP)   # 真阴性率
+  misclassification <- (FP + FN) / length(actual)
+  
+  return(c(Sensitivity = sensitivity,
+           Specificity = specificity,
+           MisclassRate = misclassification))
+}
+
+cutoffs <- c(0.02, 0.03, 0.05, 0.07, 0.08, 0.09, 0.10, 0.15, 0.20, 0.50)
+
+metrics.mat <- sapply(cutoffs, get_metrics,
+                      probs = prob1,
+                      actual = data0.0$DRINKING_D)
+
+metrics.df <- data.frame(Cutoff = cutoffs,
+                         t(metrics.mat))   # 转置一下，方便看
+
+metrics.df
+
+
+```
+
+```{r}
+
+# 3.a.iv
+
+## ==============================
+## 2.3 ROC 曲线 & AUC
+## ==============================
+
+## 用 ROCR 包
+pred.obj <- prediction(prob1, data0.0$DRINKING_D)
+perf.roc <- performance(pred.obj, "tpr", "fpr")
+
+## 画 ROC 曲线（记得在 RStudio 的 Plots 里 Export 图片，插入报告）
+plot(perf.roc, main = "ROC Curve for Logistic Regression Model 1")
+abline(a = 0, b = 1, lty = 2)   # 对角线
+
+## 计算 AUC
+auc.obj <- performance(pred.obj, "auc")
+auc.value <- auc.obj@y.values[[1]]
+auc.value   # 报告里要写这个
+
+## 计算 ROC 上“离 (0,1) 最近”的最佳 cutoff
+fpr <- perf.roc@x.values[[1]]
+tpr <- perf.roc@y.values[[1]]
+cut.values <- perf.roc@alpha.values[[1]]
+
+distances <- sqrt((fpr - 0)^2 + (tpr - 1)^2)
+best.index <- which.min(distances)
+best.cutoff.roc <- cut.values[best.index]
+best.cutoff.roc
+
+
+```
+
+```{r}
+
+# 3.b
+
+## ==============================
+## 2.4 模型 2：仅二元预测变量
+## ==============================
+
+mylogit2 <- glm(DRINKING_D ~ FATAL_OR_M + OVERTURNED + CELL_PHONE +
+                              SPEEDING + AGGRESSIVE + DRIVER1617 +
+                              DRIVER65PLUS,
+                family = binomial(link = "logit"),
+                data = data0.0)
+
+summary(mylogit2)
+
+
+```
+```{r}
+
+# 3.b
+
+## ------------------------------
+## 2.4.1 模型 2 的 OR + CI 表
+## ------------------------------
+
+coef.table2 <- summary(mylogit2)$coefficients
+
+OR2 <- exp(coef(mylogit2))
+CI2 <- exp(confint(mylogit2))
+
+results2 <- cbind(coef.table2, OR = OR2, CI2)
+colnames(results2)[(ncol(results2)-1):ncol(results2)] <- c("CI_low", "CI_high")
+
+results2   # 报告中要贴第二个模型的表
+
+
+```
+
+```{r}
+
+# 3.c
+
+## ==============================
+## 2.5 比较 AIC（模型拟合优度）
+## ==============================
+
+AIC(mylogit1, mylogit2)
+
+
+```
+

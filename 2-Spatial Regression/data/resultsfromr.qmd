@@ -1,0 +1,204 @@
+```{r}
+# 加载需要的包
+library(sp)         # 空间对象
+library(spgwr)      # GWR 的核心包
+library(spdep)      # Moran's I & 权重矩阵
+library(tmap)       # 画专题图
+library(sf)         # 如果你原来是 sf
+
+# 假设你现在的数据叫 shp，如果它是 sf，就转一下：
+# 如果你的 shp 已经是 Spatial，这两行可以略过
+shp <- st_read("D:\\PersonalFiles\\MUSA\\stats\\hw02\\resultsfromgeoda\\hw02.shp")
+shps <- as(shp, "Spatial")
+class(shp)
+
+```
+a. Global regression output (specifically, global R-squared, AIC and AICc)
+
+一、先找两种带宽
+1️⃣ 自适应带宽（adaptive bandwidth
+```{r}
+# 计算自适应带宽
+bw_adapt <- gwr.sel(
+  formula = LNMEDHVAL ~ LNNBELPOV + PCTBACHMOR + PCTSINGLES + PCTVACANT,
+  data    = shps,
+  method  = "aic",   # 最小化 AICc
+  adapt   = TRUE
+)
+bw_adapt
+
+```
+2️⃣ 固定带宽（fixed bandwidth）
+```{r}
+# 计算固定带宽
+bw_fixed <- gwr.sel(
+  formula = LNMEDHVAL ~ LNNBELPOV + PCTBACHMOR + PCTSINGLES + PCTVACANT,
+  data    = shps,
+  method  = "aic",   # 仍然用 AICc 优化
+  adapt   = FALSE
+)
+bw_fixed
+
+```
+二、用两种带宽分别拟合模型
+1️⃣ 使用自适应带宽
+```{r}
+gwr_adapt <- gwr(
+  formula  = LNMEDHVAL ~ LNNBELPOV + PCTBACHMOR + PCTSINGLES + PCTVACANT,
+  data     = shps,
+  adapt    = bw_adapt,   # 关键参数
+  gweight  = gwr.Gauss,  # 高斯权重
+  se.fit   = TRUE,
+  hatmatrix= TRUE
+)
+
+```
+
+2️⃣ 使用固定带宽
+```{r}
+gwr_fixed <- gwr(
+  formula  = LNMEDHVAL ~ LNNBELPOV + PCTBACHMOR + PCTSINGLES + PCTVACANT,
+  data     = shps,
+  bandwidth= bw_fixed,   # 固定带宽参数
+  gweight  = gwr.Gauss,
+  se.fit   = TRUE,
+  hatmatrix= TRUE
+)
+
+```
+
+三、比较结果：哪种带宽更好
+```{r}
+# 查看模型诊断信息
+gwr_adapt
+gwr_fixed
+
+# 选adapt
+```
+b. 画 local R² 的分级设色图（choropleth）
+先把 GWR 的结果塞回到我们的空间对象里：
+```{r}
+# 把结果取出来
+gwr_df <- as.data.frame(gwr_adapt$SDF)
+
+# 加回去：local R2、残差等
+shp$localR2 <- gwr_df$localR2
+
+```
+
+然后用 tmap 画图：
+```{r}
+tmap_mode("plot")
+
+tm_shape(shp) +
+  tm_fill(
+    col    = "localR2",
+    palette= "Blues",
+    title  = "Local R-squared",
+    n = 5
+  ) +
+  tm_borders(col = "grey40") +
+  tm_layout(frame = FALSE)
+
+```
+c. Moran’s I scatter plot + 999 permutations for GWR 残差
+① 先把 GWR 残差取出来
+```{r}
+# GWR 的SDF里残差的列名通常叫 gwr.e
+shp$gwr_resid <- gwr_df$gwr.e
+
+```
+
+② 导入ueen 邻接 & 权重矩阵
+```{r}
+library(spdep)
+# 读取 GeoDa 的 .gal 文件
+nb_queen <- read.gal("D:\\PersonalFiles\\MUSA\\stats\\hw02\\Lecture 1 - RegressionData.shp\\Queen weight.gal")
+
+# 把它转换成 R 可用的权重矩阵
+lw_queen <- nb2listw(nb_queen, style = "W")
+
+```
+
+③ 全局 Moran’s I
+```{r}
+moran.test(shps$gwr_resid, lw_queen)
+```
+④ 999 次随机化
+```{r}
+set.seed(123)  # 让结果可复现
+moran_perm <- moran.mc(shps$gwr_resid, lw_queen, nsim = 999)
+moran_perm
+
+moran.plot(shps$gwr_resid, lw_queen,
+           xlab = "GWR residuals",
+           ylab = "Spatial lag of residuals")
+
+```
+
+d. 按要求画 “系数 ÷ 标准误” 的 4 色图
+① 先算这 4 个变量的 “系数 ÷ 标准误”
+```{r}
+# 还是那张表
+gwr_df <- as.data.frame(gwr_adapt$SDF)
+
+# 1. 贫困 LNNBELPOV
+shp$std_LNNBELPOV <- gwr_df$LNNBELPOV / gwr_df$LNNBELPOV_se
+
+# 2. 本科以上 PCTBACHMOR
+shp$std_PCTBACHMOR <- gwr_df$PCTBACHMOR / gwr_df$PCTBACHMOR_se
+
+# 3. 单身 PCTSINGLES
+shp$std_PCTSINGLES <- gwr_df$PCTSINGLES / gwr_df$PCTSINGLES_se
+
+# 4. 空置 PCTVACANT
+shp$std_PCTVACANT <- gwr_df$PCTVACANT / gwr_df$PCTVACANT_se
+
+```
+
+② 按你说的颜色画一张
+```{r}
+
+# PCTVACANT
+tm_shape(shp) +
+  tm_fill(
+    col    = "std_PCTVACANT",
+    style  = "fixed",
+    breaks = c(-Inf, -2, 0, 2, Inf),
+    palette= c("#8B0000", "#FFC0CB", "#ADD8E6", "#00008B"),
+    title  = "PCTVACANT (coef / SE)"
+  ) +
+  tm_borders(col = "grey40") +
+  tm_layout(frame = FALSE)
+
+# LNNBELPOV
+tm_shape(shp) + tm_fill(
+  col    = "std_LNNBELPOV",
+  style  = "fixed",
+  breaks = c(-Inf, -2, 0, 2, Inf),
+  palette= c("#8B0000", "#FFC0CB", "#ADD8E6", "#00008B"),
+  title  = "LNNBELPOV (coef / SE)"
+) + tm_borders() + tm_layout(frame=FALSE)
+
+# PCTBACHMOR
+tm_shape(shp) + tm_fill(
+  col    = "std_PCTBACHMOR",
+  style  = "fixed",
+  breaks = c(-Inf, -2, 0, 2, Inf),
+  palette= c("#8B0000", "#FFC0CB", "#ADD8E6", "#00008B"),
+  title  = "PCTBACHMOR (coef / SE)"
+) + tm_borders() + tm_layout(frame=FALSE)
+
+# PCTSINGLES
+
+tm_shape(shp) + tm_fill(
+  col    = "std_PCTSINGLES",
+  style  = "fixed",
+  breaks = c(-Inf, -2, 0, 2, Inf),
+  palette= c("#8B0000", "#FFC0CB", "#ADD8E6", "#00008B"),
+  title  = "PCTSINGLES (coef / SE)"
+) + tm_borders() + tm_layout(frame=FALSE)
+
+
+```
+
